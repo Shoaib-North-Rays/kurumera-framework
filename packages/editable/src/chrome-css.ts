@@ -172,6 +172,16 @@ export const CHROME_CSS = `
 .kurumera-editable-linkfield__popover input:focus,
 .kurumera-editable-video__popover input:focus { outline: 2px solid #2563eb; outline-offset: -1px; border-color: #2563eb; }
 .kurumera-editable-video__popover-or { font: 11px system-ui; color: #6b7280; }
+/* The video source popover opens INSIDE the video, under its Change button:
+   media frames usually clip (overflow: hidden), and one placed below the
+   video was cut off entirely, so the button seemed to do nothing (Amber
+   Zia's brand film, 30 Nov). It wraps to fit a narrow video. */
+.kurumera-editable-video__popover {
+  top: 40px; right: 8px; left: auto;
+  max-width: calc(100% - 16px); flex-wrap: wrap; white-space: normal;
+  line-height: 1.3;
+}
+.kurumera-editable-video__popover input { min-width: 0; flex: 1 1 180px; }
 
 @media (prefers-reduced-motion: reduce) {
   .kurumera-editable, .kurumera-editable-section__chip, .kurumera-editable-repeater__chrome,
