@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { KurumeraError, type Product } from "@kurumera/storefront";
 import { getStore } from "@/lib/kurumera";
+import { getStoreOrigin, getStoreCurrency, pageMetadata, productJsonLd, metaDescription, firstText, jsonLd } from "@/lib/seo";
 import { ProductGallery, type GalleryItem } from "@/components/ProductGallery";
 import { Price } from "@/components/Price";
 import { AddToCart } from "@/components/AddToCart";
@@ -42,6 +43,33 @@ function galleryItems(product: Product): GalleryItem[] {
   });
 }
 
+/** The product, or null when it does not exist (shared by metadata and page). */
+async function loadProduct(handle: string): Promise<Product | null> {
+  const kurumera = await getStore();
+  try {
+    return await kurumera.products.getByHandle(handle);
+  } catch (e) {
+    if (e instanceof KurumeraError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** Own SEO title/description, falling back to the title and the plain-text description. */
+export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }) {
+  const { handle } = await params;
+  const product = await loadProduct(handle);
+  if (!product) return { title: "Product not found", robots: { index: false, follow: true } };
+  const first = galleryItems(product).find((g) => g.kind === "image");
+  return pageMetadata({
+    path: `/products/${product.handle || handle}`,
+    title: firstText(product.seo_title, product.title),
+    description: metaDescription(firstText(product.seo_description) || product.body_html || product.description),
+    image: firstText(product.seo_image_url, first && first.kind === "image" ? first.src : ""),
+    imageAlt: firstText(product.seo_image_alt, product.title),
+    noindex: product.noindex === true,
+  });
+}
+
 /** product template */
 export default async function ProductPage({
   params,
@@ -49,15 +77,26 @@ export default async function ProductPage({
   params: Promise<{ handle: string }>;
 }) {
   const { handle } = await params;
-  const kurumera = await getStore();
+  const product = await loadProduct(handle);
+  if (!product) notFound();
 
-  let product;
-  try {
-    product = await kurumera.products.getByHandle(handle);
-  } catch (e) {
-    if (e instanceof KurumeraError && e.status === 404) notFound();
-    throw e;
-  }
+  // Product JSON-LD. The platform's own (seo_jsonld) wins when it sends one;
+  // it already carries a rating from approved reviews. Otherwise build it.
+  const [origin, currency] = await Promise.all([getStoreOrigin(), getStoreCurrency()]);
+  const url = `${origin}/products/${product.handle || handle}`;
+  const platformLd = product.seo_jsonld && typeof product.seo_jsonld === "object" ? product.seo_jsonld : null;
+  const extra = product as unknown as { rating_average?: unknown; review_count?: unknown };
+  const structured = platformLd ?? (origin ? productJsonLd({
+    url,
+    name: product.title,
+    description: metaDescription(product.body_html || product.description),
+    images: galleryItems(product).flatMap((g) => (g.kind === "image" ? [g.src] : [])),
+    price: String(product.min_price),
+    currency,
+    available: !!product.available,
+    ratingValue: typeof extra.rating_average === "number" ? extra.rating_average : undefined,
+    reviewCount: typeof extra.review_count === "number" ? extra.review_count : undefined,
+  }) : null);
 
   // Resolve a variant to add to the cart. The base template adds the first
   // available variant; a theme with multiple options should render a selector.
@@ -75,6 +114,9 @@ export default async function ProductPage({
 
   return (
     <article className="pdp">
+      {structured ? (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structured) }} />
+      ) : null}
       {/* PRODUCT_VIEW. Renders nothing; deduped per product so re-rendering on
           variant or quantity changes does not re-count the view. */}
       <TrackProductView productId={String(product.id)} handle={handle} />

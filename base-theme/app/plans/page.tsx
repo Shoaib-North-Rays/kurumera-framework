@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { KurumeraError } from "@kurumera/storefront";
 import { getStore, isDemo } from "@/lib/kurumera";
-import { getSettings } from "@/lib/settings";
+import { pageMetadata } from "@/lib/seo";
 import { PlanPicker } from "@/components/PlanPicker";
 
 /**
@@ -18,8 +18,7 @@ import { PlanPicker } from "@/components/PlanPicker";
 const REFERENCE = /^[A-Za-z0-9._~-]{1,200}$/;
 
 export async function generateMetadata() {
-  const s = await getSettings();
-  return { title: `Plans · ${s.storeName}` };
+  return pageMetadata({ path: "/plans", title: "Plans" });
 }
 
 export default async function PlansPage({

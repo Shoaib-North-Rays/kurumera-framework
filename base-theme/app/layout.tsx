@@ -6,6 +6,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { getSettings, themeCssVars } from "@/lib/settings";
 import { getStoreConfig, getTenantSlug } from "@/lib/kurumera";
+import { getStoreOrigin, firstText, metaDescription } from "@/lib/seo";
 import { maybeRedirectToCanonicalDomain } from "@/lib/canonicalRedirect";
 import { PageViews, SessionTracking } from "@/components/Analytics";
 import { WhatsAppChatButton } from "@/components/WhatsAppChatButton";
@@ -18,10 +19,16 @@ export const dynamic = "force-dynamic";
 
 // Title + favicon follow the store's own branding (settings), not a fixed name.
 export async function generateMetadata() {
-  const s = await getSettings();
+  const [s, cfg, origin] = await Promise.all([getSettings(), getStoreConfig(), getStoreOrigin()]);
+  const branding = (cfg?.branding && typeof cfg.branding === "object" ? cfg.branding : {}) as Record<string, unknown>;
+  const description = metaDescription(firstText(branding.description, branding.tagline)) || "A storefront powered by Kurumera.";
   return {
-    title: s.storeName,
-    description: "A storefront powered by Kurumera.",
+    // Relative image URLs resolve against the store's own address, not the Host.
+    ...(origin ? { metadataBase: new URL(origin) } : {}),
+    // Pages set a plain title; the store name is added here.
+    title: { default: s.storeName, template: `%s | ${s.storeName}` },
+    description,
+    openGraph: { siteName: s.storeName },
     ...(s.faviconUrl ? { icons: { icon: s.faviconUrl } } : {}),
   };
 }

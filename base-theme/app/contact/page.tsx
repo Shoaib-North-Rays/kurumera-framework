@@ -1,4 +1,5 @@
 import { ContactForm } from "@/components/ContactForm";
+import { pageMetadata } from "@/lib/seo";
 
 /**
  * contact template
@@ -15,7 +16,9 @@ import { ContactForm } from "@/components/ContactForm";
  */
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Contact" };
+export async function generateMetadata() {
+  return pageMetadata({ path: "/contact", title: "Contact" });
+}
 
 export default function ContactPage() {
   return <ContactForm formKey="contact" title="Get in touch" />;

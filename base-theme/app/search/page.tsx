@@ -4,6 +4,10 @@ import { ProductCard } from "@/components/ProductCard";
 import { SearchResultClicks, TrackSearch } from "@/components/Analytics";
 import type { SearchResults } from "@kurumera/storefront";
 
+// Search results are thin, endless variants of the catalogue: out of Google,
+// but links on them are still followed.
+export const metadata = { title: "Search", robots: { index: false, follow: true } };
+
 /** search template */
 export default async function SearchPage({
   searchParams,

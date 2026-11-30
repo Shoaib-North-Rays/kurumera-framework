@@ -100,6 +100,34 @@ function read(dir: string, ...parts: string[]): string {
   try { return readFileSync(join(dir, ...parts), "utf8"); } catch { return ""; }
 }
 
+/**
+ * A route's own source plus the local modules it imports (one level), so a
+ * theme that builds its metadata in a shared helper (lib/seo.ts) is read the
+ * same as one that writes it inline.
+ */
+function withLocalImports(dir: string, files: string[]): string {
+  const out: string[] = [];
+  for (const f of files) {
+    const src = read(dir, ...f.split("/"));
+    if (!src) continue;
+    out.push(src);
+    for (const m of src.matchAll(/from\s+["'](@\/[^"']+|\.{1,2}\/[^"']+)["']/g)) {
+      const spec = m[1];
+      const base = spec.startsWith("@/")
+        ? spec.slice(2).split("/")
+        : [...f.split("/").slice(0, -1), ...spec.split("/")].reduce<string[]>((acc, p) => {
+            if (p === "..") acc.pop(); else if (p !== ".") acc.push(p);
+            return acc;
+          }, []);
+      for (const ext of [".ts", ".tsx", "/index.ts", "/index.tsx"]) {
+        const code = read(dir, ...(base.join("/") + ext).split("/"));
+        if (code) { out.push(code); break; }
+      }
+    }
+  }
+  return out.join("\n");
+}
+
 export function checkTheme(dir: string): CheckResult {
   const findings: Finding[] = [];
   const add = (severity: Severity, category: Category, rule: string, message: string, extra: { file?: string; fix?: string } = {}) =>
@@ -254,6 +282,39 @@ export function checkTheme(dir: string): CheckResult {
   const layout = read(dir, "app", "layout.tsx");
   if (layout && !/export const metadata|export function generateMetadata|export async function generateMetadata/.test(layout)) {
     add("warning", "seo", "metadata", "Root layout exports no metadata (title/description).", { file: "app/layout.tsx", fix: "Export `metadata` from app/layout.tsx." });
+  }
+
+  // Search-engine basics a store needs and a fresh theme often misses. Warnings
+  // only, so a theme already live is never blocked.
+  const productFile = "app/products/[handle]/page.tsx";
+  if (product && !/export\s+(async\s+)?function\s+generateMetadata/.test(read(dir, "app", "products", "[handle]", "layout.tsx") + product)) {
+    add("warning", "seo", "product-metadata",
+      "The product route has no generateMetadata, so every product page shares the home page's title and description.",
+      { file: productFile, fix: "Export generateMetadata from the product route using the product's seo_title / seo_description (falling back to its title and plain-text description)." });
+  }
+
+  // Pages that must stay out of Google: search results, the cart, checkout.
+  const noindexRoute = /robots\s*:\s*\{[^}]*index\s*:\s*false|robots\s*:\s*["'][^"']*noindex/;
+  for (const route of ["search", "cart", "checkout"]) {
+    if (!existsSync(join(dir, "app", route))) continue;
+    if (!noindexRoute.test(withLocalImports(dir, [`app/${route}/page.tsx`, `app/${route}/layout.tsx`]))) {
+      add("warning", "seo", "noindex-private-route",
+        `The ${route} route has no robots noindex, so Google can index it.`,
+        { file: `app/${route}/page.tsx`, fix: "Export metadata with robots: { index: false, follow: true } (a client component cannot, so put it in a layout.tsx beside the page)." });
+    }
+  }
+
+  const seoFiles = ["app/layout.tsx", "app/page.tsx", productFile];
+  if (!/alternates\s*:\s*\{[^}]*canonical|alternates\.canonical/.test(withLocalImports(dir, seoFiles))) {
+    add("warning", "seo", "canonical",
+      "No canonical URL (alternates.canonical) in the layout, home or product page.",
+      { file: "app/layout.tsx", fix: "Set alternates: { canonical } to the page's absolute address on the store's own domain, with no query string - see lib/seo.ts in the base theme." });
+  }
+
+  if (product && !/application\/ld\+json/.test(withLocalImports(dir, [productFile]))) {
+    add("warning", "seo", "product-jsonld",
+      "The product route has no Product structured data (application/ld+json), so Google cannot show price or stock in results.",
+      { file: productFile, fix: "Render a <script type=\"application/ld+json\"> with the product's seo_jsonld, or a Product with an Offer (price, priceCurrency, availability)." });
   }
 
   const errors = findings.filter((f) => f.severity === "error").length;

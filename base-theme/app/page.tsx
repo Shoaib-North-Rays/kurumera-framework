@@ -1,6 +1,8 @@
 import type { ProductListItem, Collection } from "@kurumera/storefront";
 import { getStore } from "@/lib/kurumera";
 import { getSettings } from "@/lib/settings";
+import { getStoreConfig } from "@/lib/kurumera";
+import { getStoreOrigin, pageMetadata, metaDescription, firstText, jsonLd } from "@/lib/seo";
 import { FeaturedProducts } from "@/sections/FeaturedProducts";
 import { FeaturedCollections } from "@/sections/FeaturedCollections";
 import { ValueProps } from "@/sections/ValueProps";
@@ -23,6 +25,20 @@ import { Testimonials } from "@/sections/Testimonials";
  * the merchant can NEVER edit it — they'd need a developer for every copy
  * change. Wrap it. That is the whole point of the Editable* components.
  */
+export async function generateMetadata() {
+  const [s, cfg] = await Promise.all([getSettings(), getStoreConfig()]);
+  const branding = (cfg?.branding && typeof cfg.branding === "object" ? cfg.branding : {}) as Record<string, unknown>;
+  const meta = await pageMetadata({
+    path: "/",
+    title: s.storeName,
+    description: metaDescription(firstText(branding.description, branding.tagline, s.hero.lede)),
+    image: s.logoUrl ?? "",
+    imageAlt: s.storeName,
+  });
+  // Absolute: the home page is the store name, not "Store | Store".
+  return { ...meta, title: { absolute: s.storeName } };
+}
+
 export default async function HomePage() {
   const kurumera = await getStore();
   const [products, collections, settings] = await Promise.all([
@@ -32,8 +48,30 @@ export default async function HomePage() {
   ]);
   const { hero, featured, valueProps } = settings;
 
+  // WebSite (with the sitelinks search box) + Organization, home page only.
+  const origin = await getStoreOrigin();
+  const structured = origin ? [
+    {
+      "@context": "https://schema.org", "@type": "WebSite",
+      name: settings.storeName, url: `${origin}/`,
+      potentialAction: {
+        "@type": "SearchAction",
+        target: { "@type": "EntryPoint", urlTemplate: `${origin}/search?q={search_term_string}` },
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@context": "https://schema.org", "@type": "Organization",
+      name: settings.storeName, url: `${origin}/`,
+      ...(settings.logoUrl ? { logo: settings.logoUrl } : {}),
+    },
+  ] : [];
+
   return (
     <>
+      {structured.map((d, i) => (
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(d) }} />
+      ))}
       {hero.show && (
         <section className="hero">
           {hero.eyebrow && <span className="hero__eyebrow">{hero.eyebrow}</span>}
