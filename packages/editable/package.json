@@ -1,7 +1,7 @@
 {
   "name": "@kurumera/editable",
-  "version": "0.5.1",
-  "description": "Kurumera Editable Components \u2014 inline, draft/publish, no-rebuild content editing for code themes.",
+  "version": "0.6.0",
+  "description": "Kurumera Editable Components — inline, draft/publish, no-rebuild content editing for code themes.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

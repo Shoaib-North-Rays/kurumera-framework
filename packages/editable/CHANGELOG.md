@@ -1,6 +1,6 @@
 # @kurumera/editable — changelog
 
-## Unreleased (next: 0.6.0)
+## 0.6.0 — 2026-12-01
 
 **One media control for pictures, backgrounds and videos.** "Change image",
 "Change background" and "Change video" open a small menu:
