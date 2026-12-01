@@ -1,6 +1,6 @@
 import { resolveEditableContent } from "../server/resolve.js";
 import { EditableVideoClient } from "./EditableVideoClient.js";
-import { toEmbedSrc, type EditableVideoValue, type VideoProvider } from "./videoField.js";
+import { posterFor, toEmbedSrc, type EditableVideoValue, type VideoProvider } from "./videoField.js";
 
 export type { VideoProvider, EditableVideoValue } from "./videoField.js";
 
@@ -46,14 +46,18 @@ export async function EditableVideo({
   controls = true,
 }: EditableVideoProps) {
   const { mode, fields } = await resolveEditableContent();
-  const value = resolveValue(fields[field]?.value, { src: defaultSrc, poster: defaultPoster, provider: defaultProvider });
+  const defaults: EditableVideoValue = { src: defaultSrc, poster: defaultPoster, provider: defaultProvider };
+  const value = resolveValue(fields[field]?.value, defaults);
 
   if (mode !== "edit") {
     if (value.provider === "file") {
       return (
         <video
           src={value.src}
-          poster={value.poster || undefined}
+          poster={posterFor(value, defaults)}
+          // Without a poster the first frame is what shows, and the frame
+          // takes the film's shape from its metadata before anyone presses play.
+          preload="metadata"
           className={className}
           autoPlay={autoPlay}
           loop={loop}
@@ -77,7 +81,7 @@ export async function EditableVideo({
   return (
     <EditableVideoClient
       field={field}
-      defaultValue={{ src: defaultSrc, poster: defaultPoster, provider: defaultProvider }}
+      defaultValue={defaults}
       className={className}
       autoPlay={autoPlay}
       loop={loop}

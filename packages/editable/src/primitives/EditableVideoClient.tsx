@@ -2,7 +2,7 @@
 import { useEditableField } from "../useEditableField.js";
 import { editableClassName } from "../chrome.js";
 import { MediaChange } from "./MediaChange.js";
-import { toEmbedSrc, type EditableVideoValue } from "./videoField.js";
+import { posterFor, toEmbedSrc, type EditableVideoValue } from "./videoField.js";
 
 export interface EditableVideoClientProps {
   field: string;
@@ -34,7 +34,8 @@ export function EditableVideoClient({ field, defaultValue, className, autoPlay, 
       {value.provider === "file" ? (
         <video
           src={value.src}
-          poster={value.poster || undefined}
+          poster={posterFor(value, defaultValue)}
+          preload="metadata"
           className={editableClassName(className, status)}
           autoPlay={autoPlay}
           loop={loop}

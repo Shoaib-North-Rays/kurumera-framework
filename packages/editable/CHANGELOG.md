@@ -20,8 +20,15 @@ the video, where Amber Zia's frame cut it off entirely). Its code is loaded on
 first open, not in a shopper's bundle.
 
 **A new video drops the old poster.** 0.5.1 kept the theme's placeholder poster
-on the merchant's own film. A video set after this release saves `poster: ""`;
-one set before keeps its old poster until it is chosen again.
+on the merchant's own film. A browser sizes a video by its poster until it
+plays, so a wide sample card framed a portrait film, and the frame jumped to
+the film's own shape on play. Now:
+
+- A video set after this release saves `poster: ""`.
+- Films saved before it are repaired as they render, with no migration: the
+  theme's own poster on a film that is not the theme's own film is ignored.
+  The film's first frame shows instead (`preload="metadata"`), and the frame
+  has the film's shape before play.
 
 Needs a dashboard that answers the hello (admin `themes/content`, 30 Nov 2026)
 for "Choose from Media"; everything else works without it.
