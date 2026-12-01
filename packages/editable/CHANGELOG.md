@@ -1,5 +1,31 @@
 # @kurumera/editable — changelog
 
+## Unreleased (next: 0.6.0)
+
+**One media control for pictures, backgrounds and videos.** "Change image",
+"Change background" and "Change video" open a small menu:
+
+- **Choose from Media**: the store's Media library, opened by the Kurumera
+  dashboard that frames the editor. The dashboard says it can do this with a
+  `postMessage` hello (protocol in `src/media-host.ts`); messages are read only
+  from the window's own parent, and answers are only accepted from the origin
+  that said hello. Unframed (`kurumera theme dev`) the option is not shown.
+- **Upload from computer**, as before, now saying why when an upload fails
+  (it used to fail silently).
+- Videos keep the YouTube / Vimeo link, now checked before it is used.
+
+The menu renders into `<body>` with fixed coordinates, so a theme frame with
+`overflow: hidden` can no longer clip it (0.5.1 placed the video popover below
+the video, where Amber Zia's frame cut it off entirely). Its code is loaded on
+first open, not in a shopper's bundle.
+
+**A new video drops the old poster.** 0.5.1 kept the theme's placeholder poster
+on the merchant's own film. A video set after this release saves `poster: ""`;
+one set before keeps its old poster until it is chosen again.
+
+Needs a dashboard that answers the hello (admin `themes/content`, 30 Nov 2026)
+for "Choose from Media"; everything else works without it.
+
 ## 0.5.1 — 2026-11-12
 
 `@kurumera/storefront` is now accepted from 0.9.0 up to (not including) 1.0.0,

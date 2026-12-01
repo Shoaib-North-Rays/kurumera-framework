@@ -5,6 +5,7 @@ import { createKurumeraClient, type EditableMediaUpload } from "@kurumera/storef
 import { EditableStore } from "./store.js";
 import { createSaveQueue, type SaveQueue } from "./save-queue.js";
 import type { EditMode } from "./types.js";
+import { startMediaHostBridge } from "./media-host.js";
 
 /** Lazily loaded so the stylesheet never reaches a shopper's bundle — see
  * ChromeStyles.tsx for why this indirection is required, not cosmetic. */
@@ -74,6 +75,9 @@ export function EditableProvider({ mode, editToken, tenant, apiUrl, fields, chil
   // shopper's DOM carries no editor styling even if a stale style tag existed.
   useEffect(() => {
     if (mode !== "edit") return;
+    // Says hello to the dashboard that frames this page, so media controls
+    // can offer its Media library (see media-host.ts). A no-op unframed.
+    startMediaHostBridge();
     const root = document.documentElement;
     root.classList.add("kurumera-edit-mode");
     return () => root.classList.remove("kurumera-edit-mode");

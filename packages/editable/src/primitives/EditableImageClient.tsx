@@ -1,8 +1,7 @@
 "use client";
-import { useRef, useState, type ChangeEvent } from "react";
 import { useEditableField } from "../useEditableField.js";
-import { useEditableContext } from "../context.js";
 import { editableClassName } from "../chrome.js";
+import { MediaChange } from "./MediaChange.js";
 import type { EditableImageValue } from "./EditableImage.js";
 
 export interface EditableImageClientProps {
@@ -18,26 +17,6 @@ export interface EditableImageClientProps {
 export function EditableImageClient({ field, defaultSrc, defaultAlt, className, width, height, sizes }: EditableImageClientProps) {
   const defaultValue: EditableImageValue = { src: defaultSrc, alt: defaultAlt ?? "" };
   const { value, setValue, status, retry } = useEditableField<EditableImageValue>(field, defaultValue, { type: "image" });
-  const { uploadMedia } = useEditableContext();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-
-  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setUploading(true);
-    try {
-      const uploaded = await uploadMedia(file, file.name);
-      if (uploaded.url) setValue({ src: uploaded.url, alt: value.alt });
-    } catch {
-      // uploadMedia's own errors surface via a rejected promise only — the
-      // field's save status is untouched (nothing was set), so just let the
-      // merchant try again; no partial/broken state is left behind.
-    } finally {
-      setUploading(false);
-    }
-  }
 
   return (
     <span className="kurumera-editable-image" style={{ position: "relative", display: "inline-block" }}>
@@ -53,15 +32,14 @@ export function EditableImageClient({ field, defaultSrc, defaultAlt, className, 
         title={status === "error" ? "Couldn't save — click to retry" : undefined}
         onClick={status === "error" ? () => retry() : undefined}
       />
-      <button
-        type="button"
+      <MediaChange
+        kind="IMAGE"
+        label="Change image"
         className="kurumera-editable-image__change"
-        onClick={() => inputRef.current?.click()}
-        disabled={uploading}
-      >
-        {uploading ? "Uploading…" : "Change image"}
-      </button>
-      <input ref={inputRef} type="file" accept="image/*" hidden onChange={handleFile} />
+        // A picture from Media brings its own alt text; an upload keeps the
+        // one already written for this spot.
+        onPicked={(src, alt) => setValue({ src, alt: alt || value.alt })}
+      />
     </span>
   );
 }

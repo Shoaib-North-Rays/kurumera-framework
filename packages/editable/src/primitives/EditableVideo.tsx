@@ -53,7 +53,7 @@ export async function EditableVideo({
       return (
         <video
           src={value.src}
-          poster={value.poster}
+          poster={value.poster || undefined}
           className={className}
           autoPlay={autoPlay}
           loop={loop}

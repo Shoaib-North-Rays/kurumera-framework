@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useEditableField } from "../useEditableField.js";
-import { useEditableContext } from "../context.js";
 import { editableClassName } from "../chrome.js";
+import { MediaChange } from "./MediaChange.js";
 
 export interface EditableBackgroundImageClientProps {
   field: string;
@@ -14,25 +14,7 @@ export interface EditableBackgroundImageClientProps {
 
 export function EditableBackgroundImageClient({ field, defaultSrc, as, className, children }: EditableBackgroundImageClientProps) {
   const { value, setValue, status, retry } = useEditableField<string>(field, defaultSrc, { type: "image" });
-  const { uploadMedia } = useEditableContext();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
   const As = as as any;
-
-  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setUploading(true);
-    try {
-      const uploaded = await uploadMedia(file, file.name);
-      if (uploaded.url) setValue(uploaded.url);
-    } catch {
-      // nothing was set — the merchant can just try again
-    } finally {
-      setUploading(false);
-    }
-  }
 
   return (
     <As
@@ -42,16 +24,14 @@ export function EditableBackgroundImageClient({ field, defaultSrc, as, className
       title={status === "error" ? "Couldn't save — click to retry" : undefined}
     >
       {children}
-      <button
-        type="button"
+      <MediaChange
+        kind="IMAGE"
+        label="Change background"
         className="kurumera-editable-bg__change"
-        contentEditable={false}
-        onClick={() => (status === "error" ? retry() : inputRef.current?.click())}
-        disabled={uploading}
-      >
-        {uploading ? "Uploading…" : status === "error" ? "Retry save" : "Change background"}
-      </button>
-      <input ref={inputRef} type="file" accept="image/*" hidden onChange={handleFile} />
+        onPicked={(src) => setValue(src)}
+        saveFailed={status === "error"}
+        onRetrySave={retry}
+      />
     </As>
   );
 }
