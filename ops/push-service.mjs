@@ -163,6 +163,113 @@ const BUILD_LIMITS = ["--memory", "2g", "--memory-swap", "2g", "--cpus", "2", "-
 const RUN_LIMITS = ["--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--pids-limit", "256"];
 const BUILD_TIMEOUT_MS = 10 * 60 * 1000;
 
+// ── Next.js security floor (SEV-55) ──────────────────────────────────────────
+// The lowest Next.js release, per major line, with no known unauthenticated
+// remote-code-execution advisory (image optimisation with SVG or AVIF, next/og,
+// `use cache`). A build installs what the theme's lockfile names, and a theme
+// locks whatever was newest the day it was made, so stores went on serving
+// holed releases long after the fix shipped. Every build now raises `next` to
+// its line's floor before `next build` (nextFloorStep, below). A line with no
+// entry (14 and older got no fix) builds as it always did, and the build log
+// says so. Raise it without a code change: KURUMERA_NEXT_FLOORS="15=15.5.29,16=16.4.6".
+const NEXT_FLOORS = parseNextFloors(process.env.KURUMERA_NEXT_FLOORS || "15=15.5.29,16=16.4.6");
+// sharp, the library Next.js decodes and resizes images with, had high
+// advisories in the libvips, libheif and librsvg it bundles up to 0.35.5-rc.1.
+// Every theme accepts images from any https host (remotePatterns "**"), so
+// anyone can hand a store's optimiser an image to decode. On a line with a
+// Next.js floor, sharp is raised too, within the range that Next.js accepts
+// (both floors accept ^0.35.5): `npm update sharp`, no new dependency.
+const SHARP_FLOOR = /^\d+\.\d+\.\d+$/.test(process.env.KURUMERA_SHARP_FLOOR || "") ? process.env.KURUMERA_SHARP_FLOOR : "0.35.5";
+
+function parseNextFloors(text) {
+  const floors = {};
+  for (const part of String(text).split(",")) {
+    const m = part.trim().match(/^(\d+)=(\d+\.\d+\.\d+)$/);
+    if (m && m[2].split(".")[0] === m[1]) floors[m[1]] = m[2];
+  }
+  return floors;
+}
+
+/** Whether release `v` comes before `floor` (major.minor.patch; a prerelease
+ *  of the floor itself, 15.5.29-canary.1, comes before it). */
+function releaseBelow(v, floor) {
+  const a = String(v).split("-")[0].split(".").map(Number), b = String(floor).split(".").map(Number);
+  let c = 0;
+  for (let i = 0; i < 3 && !c; i++) c = (a[i] || 0) - (b[i] || 0);
+  return c < 0 || (c === 0 && String(v).includes("-"));
+}
+
+/** The release `version` must be raised to, or "" when it is at or above its
+ *  line's floor or its line has none. */
+function nextFloorFor(version, floors = NEXT_FLOORS) {
+  const v = String(version || "");
+  const floor = floors[v.split(".")[0]];
+  return floor && releaseBelow(v, floor) ? floor : "";
+}
+
+/** A package's release installed in a built theme folder, or "" when unknown. */
+function pkgVersionIn(dir, name) {
+  try { return String(JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json"), "utf8")).version || ""); }
+  catch { return ""; }
+}
+const nextVersionIn = (dir) => pkgVersionIn(dir, "next");
+
+/** What keeps the build in `dir` below the security floor, e.g.
+ *  ["next 15.5.24 < 15.5.29", "sharp 0.34.5 < 0.35.5"]; [] when nothing does
+ *  or its Next.js line has no floor. */
+function floorGaps(dir) {
+  const next = nextVersionIn(dir), sharp = pkgVersionIn(dir, "sharp");
+  const gaps = [];
+  const nf = nextFloorFor(next);
+  if (nf) gaps.push(`next ${next} < ${nf}`);
+  if (NEXT_FLOORS[next.split(".")[0]] && sharp && releaseBelow(sharp, SHARP_FLOOR)) gaps.push(`sharp ${sharp} < ${SHARP_FLOOR}`);
+  return gaps;
+}
+
+// Runs INSIDE the build container, as `node -e`, after the install and before
+// `next build`. It is handed over as source text, so it uses nothing from this
+// file (`below` repeats releaseBelow), and it holds no single quote, because
+// it sits inside sh -c with single quotes. It fails the build when the
+// Next.js upgrade does not take: a theme must not go out below that floor
+// silently. sharp is a soft floor: if Next.js does not accept it, the build
+// log says so and the build goes on.
+function nextFloorStep(floors, sharpFloor) {
+  const fs = require("fs");
+  const run = (cmd) => require("child_process").execSync(cmd, { stdio: "inherit" });
+  const version = (pkg) => {
+    try { return String(JSON.parse(fs.readFileSync("node_modules/" + pkg + "/package.json", "utf8")).version || ""); }
+    catch (e) { return ""; }
+  };
+  const below = (v, floor) => {
+    const a = v.split("-")[0].split(".").map(Number), b = floor.split(".").map(Number);
+    let c = 0;
+    for (let i = 0; i < 3 && !c; i++) c = (a[i] || 0) - (b[i] || 0);
+    return c < 0 || (c === 0 && v.indexOf("-") >= 0);
+  };
+  const v = version("next");
+  if (!v) { console.log("[kurumera] next is not installed; no security floor to check"); return; }
+  const floor = floors[v.split(".")[0]];
+  if (!floor) { console.log("[kurumera] next " + v + ": no patched release is known on this line; building as is"); return; }
+  if (below(v, floor)) {
+    console.log("[kurumera] next " + v + " is below the security floor " + floor + "; installing next@" + floor);
+    run("npm install --no-audit --no-fund next@" + floor);
+    const now = version("next");
+    if (now !== floor) { console.error("[kurumera] next is " + (now || "missing") + " after the upgrade, not " + floor); process.exit(1); }
+    console.log("[kurumera] next " + now + " (raised from " + v + ")");
+  } else {
+    console.log("[kurumera] next " + v + " (security floor " + floor + ")");
+  }
+  const s = version("sharp");
+  if (!s || !below(s, sharpFloor)) { if (s) console.log("[kurumera] sharp " + s); return; }
+  console.log("[kurumera] sharp " + s + " is below " + sharpFloor + "; updating it within the range next accepts");
+  run("npm update --no-audit --no-fund sharp");
+  const s2 = version("sharp");
+  if (!s2 || below(s2, sharpFloor)) console.log("[kurumera] WARNING sharp is " + (s2 || "missing") + ", not " + sharpFloor + " or later: next " + version("next") + " does not accept it; building as is");
+  else console.log("[kurumera] sharp " + s2 + " (raised from " + s + ")");
+}
+const NEXT_FLOOR_JS = `(${nextFloorStep.toString()})(${JSON.stringify(NEXT_FLOORS)}, ${JSON.stringify(SHARP_FLOOR)})`;
+if (NEXT_FLOOR_JS.includes("'")) throw new Error("nextFloorStep must not contain a single quote (it runs inside sh -c '...')");
+
 function sh(cmd, args, opts = {}) {
   const { timeoutMs = 0, killContainer = "" } = opts;
   return new Promise((resolve) => {
@@ -1008,9 +1115,12 @@ async function runThemeBuild(s, dir) {
     // `|| npm install` is the deliberate fallback: `npm ci` refuses when the
     // lock and package.json disagree, and a theme whose source predates the
     // captured lock must still build rather than fail closed.
+    //
+    // Then the Next.js security floor (NEXT_FLOORS): whatever the lock named,
+    // `next` is raised to its line's floor before the build.
     "sh", "-c",
     "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund || npm install --no-audit --no-fund; "
-    + "else npm install --no-audit --no-fund; fi && npx next build",
+    + "else npm install --no-audit --no-fund; fi && node -e '" + NEXT_FLOOR_JS + "' && npx next build",
   ], { timeoutMs: BUILD_TIMEOUT_MS, killContainer: buildName });
   try { writeFileSync(join(storeDir(s), "build.log"), b.out); } catch { /* best-effort */ }
   return b;
@@ -1338,6 +1448,146 @@ async function rebuildAndActivate(s, version, actor) {
     await control("rollback", { store: s, actor_email: actor, to_version: semver });
   } finally {
     rebuilding.delete(key);
+  }
+}
+
+// ── Moving live stores onto the Next.js floor ────────────────────────────────
+// The floor protects every build from now on, but a store already live keeps
+// serving the build it was made with. refloorStore rebuilds what a store
+// serves: its live version's folder (source, lockfile and the store's own .env
+// files; or a marketplace install's copy, which has none), without
+// node_modules and .next, built as a NEW version with the floor applied. The
+// store is switched only once that build has succeeded and the new container
+// answers; if it does not, the old version is put straight back. Recorded on
+// the backend as a publish of the same theme version (StoreThemeEvent, with
+// the person who ran it) and in this service's log. Run it with
+// `bash ops/next-floor.sh`, which reports first and changes nothing without --apply.
+
+/** Every live store's Next.js release against the floor, plus the
+ *  marketplace artifacts buyers install and previews run. Read-only. */
+function nextFloorReport() {
+  const st = getState();
+  const stores = [];
+  for (const [s, rec] of Object.entries(st.stores)) {
+    if (!rec.live) continue;
+    const dir = versionDir(s, rec.live);
+    const next = nextVersionIn(dir);
+    const gaps = next ? floorGaps(dir) : [];
+    const latest = rec.versions[rec.versions.length - 1];
+    const meta = (rec.meta || {})[rec.live] || {};
+    stores.push({
+      store: s,
+      live: rec.live,
+      theme: meta.theme || null,
+      theme_version: meta.version || null,
+      next: next || null,
+      sharp: pkgVersionIn(dir, "sharp") || null,
+      status: !next ? "unknown" : gaps.length ? "below_floor" : NEXT_FLOORS[next.split(".")[0]] ? "ok" : "no_patched_line",
+      gaps,
+      // A newer build that is not live yet: refloor leaves it alone, and
+      // publishing it as it is would bring its own Next.js back.
+      pending: latest && latest !== rec.live
+        ? { id: latest, next: nextVersionIn(versionDir(s, latest)) || null, gaps: floorGaps(versionDir(s, latest)) }
+        : null,
+    });
+  }
+  const market = [];
+  for (const [theme, e] of Object.entries(getMarket().themes)) {
+    if (e.type === "builder") continue;
+    const version = servedVersion(e);
+    const dir = version ? marketDir(theme, version) : "";
+    const next = dir ? nextVersionIn(dir) : "";
+    market.push({ theme, version: version || null, next: next || null, gaps: next ? floorGaps(dir) : [] });
+  }
+  return { floors: NEXT_FLOORS, sharp_floor: SHARP_FLOOR, stores, market };
+}
+
+async function refloorStore(s, actor) {
+  s = slug(s);
+  if (!s) return { ok: false, status: 400, error: "store required" };
+  if (building.has(s)) return { ok: false, status: 409, error: "a build is in progress for this store; try again in a few minutes" };
+  const from = store(getState(), s).live;
+  if (!from) return { ok: false, status: 404, error: "this store has no live code theme" };
+  const fromDir = versionDir(s, from);
+  const before = nextVersionIn(fromDir), sharpBefore = pkgVersionIn(fromDir, "sharp");
+  if (!before) return { ok: false, status: 409, error: "cannot read the Next.js release of the live build" };
+  const gapsBefore = floorGaps(fromDir);
+  if (!gapsBefore.length) {
+    return { ok: true, unchanged: true, next: before,
+      detail: NEXT_FLOORS[before.split(".")[0]] ? "already at or above the floor" : "no patched release on this Next.js line" };
+  }
+
+  building.add(s);
+  const v = "v" + Date.now();
+  const dir = versionDir(s, v);
+  const drop = () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* best-effort */ } };
+  try {
+    mkdirSync(dir, { recursive: true });
+    const c = await sh("sh", ["-c",
+      `tar -C '${fromDir}' --exclude=node_modules --exclude=.next --exclude=.npm -cf - . | tar -C '${dir}' --no-same-owner -xf -`]);
+    if (c.code !== 0) { drop(); return { ok: false, error: "could not copy the live version", log: c.out.slice(-400) }; }
+
+    const b = await runThemeBuild(s, dir);
+    const after = nextVersionIn(dir);
+    if (b.code !== 0 || !after || nextFloorFor(after)) {
+      drop();
+      return { ok: false, error: b.code !== 0 ? "the rebuild failed; the store still serves its old build" : `the rebuild has next ${after || "missing"}`,
+        log: b.out.slice(-800) };
+    }
+
+    // The live version may have moved while this built (a publish, a rollback).
+    if (store(getState(), s).live !== from) {
+      drop();
+      return { ok: false, status: 409, error: "the live version changed during the rebuild; nothing was switched" };
+    }
+    if (!(await goLive(s, v)) || !(await waitReady(liveName(s), s, 60_000))) {
+      await goLive(s, from);
+      drop();
+      return { ok: false, error: "the rebuilt version did not answer; the old one is back" };
+    }
+
+    const st = getState();
+    const rec = store(st, s);
+    const meta = (rec.meta || {})[from];
+    (rec.meta ||= {})[v] = meta ? { ...meta } : { name: s };
+    const wasLatest = rec.versions[rec.versions.length - 1] === from;
+    // Keep a newer, unpublished build last, so `theme publish` still means it.
+    if (wasLatest) rec.versions.push(v); else rec.versions.splice(rec.versions.length - 1, 0, v);
+    rec.live = v;
+    rec.history.push(v);
+    if (wasLatest) rec.build = { status: "ready", id: v, preview_url: "https://themekit.kurumera.com" };
+    setState(getMerge(st, s, rec));
+
+    // The preview showed the live build: move it too, or a stopped preview
+    // container would wake on the old one.
+    if (wasLatest && (await containerExists(previewName(s))) !== null) {
+      await sh("docker", ["rm", "-f", previewName(s)]);
+      await runContainer(previewName(s), dir);
+    }
+
+    // So `theme pull --version` and a later rebuild of this version work: the
+    // same source and .env files as the version it replaces, and the lockfile
+    // this build resolved. A marketplace install has no retained source.
+    try {
+      const srcDir = join(SOURCES, s);
+      if (existsSync(join(srcDir, `${from}.tgz`))) {
+        copyFileSync(join(srcDir, `${from}.tgz`), join(srcDir, `${v}.tgz`));
+        if (existsSync(envBundle(s, from))) { copyFileSync(envBundle(s, from), envBundle(s, v)); chmodSync(envBundle(s, v), 0o600); }
+        if (existsSync(join(dir, "package-lock.json"))) copyFileSync(join(dir, "package-lock.json"), join(srcDir, `${v}.lock.json`));
+      }
+    } catch { /* best-effort */ }
+
+    const sharpAfter = pkgVersionIn(dir, "sharp");
+    const left = floorGaps(dir);   // only a sharp gap can be left (Next.js did not accept the sharp floor)
+    console.log(`next floor: ${s} ${from} -> ${v}, next ${before} -> ${after}, sharp ${sharpBefore || "-"} -> ${sharpAfter || "-"}, by ${actor}`);
+    if (meta && meta.theme && meta.version) {
+      await control("publish", { store: s, theme_slug: meta.theme, version: meta.version, actor_email: actor });
+    }
+    pruneVersions(s);
+    return { ok: true, from, version: v, next_before: before, next: after, sharp_before: sharpBefore || null,
+      sharp: sharpAfter || null, gaps_left: left, preview_moved: wasLatest };
+  } finally {
+    building.delete(s);
   }
 }
 
@@ -3045,6 +3295,30 @@ const server = http.createServer((req, res) => {
       if (!az.ok) return json(az.status || 403, { error: az.error, detail: az.detail, required_scope: az.requiredScope });
       if (building.has(s)) return json(409, { error: "a build is already in progress for this store" });
       readBody(MAX_PUSH_BYTES).then((buf) => { json(200, { id: "queued", status: "building" }); buildVersion(s, buf, az.actor); });
+    });
+    return;
+  }
+
+  // Platform admin only (the service key or an admin's token): which live
+  // stores serve a Next.js below the security floor (GET, read-only), and
+  // moving one store onto it (POST {store, actor_email}). See refloorStore and
+  // ops/next-floor.sh. A POST holds the request open for the whole rebuild.
+  if (p.endsWith("/_push/admin/next-floor") && req.method === "GET") {
+    authorizeAdmin(req).then((az) => {
+      if (!az.ok) return json(az.status || 403, { error: az.error });
+      json(200, nextFloorReport());
+    });
+    return;
+  }
+  if (p.endsWith("/_push/admin/next-floor") && req.method === "POST") {
+    readBody().then(async (buf) => {
+      let body = {}; try { body = JSON.parse(buf.toString() || "{}"); } catch { /* */ }
+      const az = await authorizeAdmin(req, body.actor_email);
+      if (!az.ok) return json(az.status || 403, { error: az.error });
+      // Who ran it goes into the store's theme history: a person, not "operator console".
+      if (!String(az.actor || "").includes("@")) return json(400, { error: "actor_email required: the person running this" });
+      const r = await refloorStore(body.store, az.actor);
+      json(r.status || (r.ok === false ? 400 : 200), { store: slug(body.store), ...r });
     });
     return;
   }
