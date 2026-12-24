@@ -51,7 +51,7 @@ export default async function PlansPage({
         ) : null}
       </header>
       <PlanPicker plans={list.results} accepting={list.accepting_new}
-        reference={reference} preview={isDemo()} />
+        reference={reference} preview={isDemo()} tax={list.tax} />
     </section>
   );
 }

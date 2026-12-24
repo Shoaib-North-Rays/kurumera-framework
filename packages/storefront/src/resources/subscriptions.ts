@@ -44,6 +44,11 @@ export interface SubscriptionPlan {
   features: string[];
   /** Days free before the first payment; 0 for none. */
   trial_days: number;
+  /**
+   * "Charge tax" (0.13.0): false, the plan is never taxed. Absent from an
+   * older platform, which taxes no plan.
+   */
+  taxable?: boolean;
   /** null when the plan is not offered for that period. */
   prices: { month: SubscriptionPrice | null; year: SubscriptionPrice | null };
 }
@@ -55,6 +60,61 @@ export interface SubscriptionPlanList {
   message: string;
   /** Plans on sale, in the merchant's order. */
   results: SubscriptionPlan[];
+  /** How plans are taxed (0.13.0). Absent from an older platform: no tax. */
+  tax?: SubscriptionTaxRule;
+}
+
+/** A state or province the store taxes, with its rate ("8.6" = 8.6%). */
+export interface SubscriptionTaxProvince {
+  code: string;
+  name: string;
+  percent: string;
+}
+
+/** A country the store taxes. `percent` is null when only some of its states or provinces are taxed. */
+export interface SubscriptionTaxPlace {
+  /** ISO 3166-1 alpha-2, e.g. "US". */
+  country: string;
+  name: string;
+  percent: string | null;
+  provinces: SubscriptionTaxProvince[];
+}
+
+/**
+ * How the store taxes plans:
+ * - "none": no tax.
+ * - "rates": the store's own rates, added on top of the price, by where the
+ *   buyer is. Ask the buyer's country (and state or province, from `places`)
+ *   and send them to `checkout()`; `taxFor()` says the tax before Stripe's page.
+ * - "stripe": Stripe Tax works it out from the billing address on Stripe's page.
+ */
+export interface SubscriptionTaxRule {
+  how: "none" | "rates" | "stripe";
+  /** "rates" only: where the store charges tax. Anywhere else, none. */
+  places?: SubscriptionTaxPlace[];
+}
+
+/** The tax a checkout applies, as the platform said it. */
+export type SubscriptionCheckoutTax =
+  | { how: "rates"; country: string; province: string; percent: string; name: string }
+  | { how: "stripe" };
+
+/**
+ * The tax a buyer in `country` (and `province`) pays on a taxable plan when
+ * the store taxes at its own rates: {name, percent} ("8.6" = 8.6%), or null
+ * when none applies there or the rule is not "rates" (with "stripe", Stripe
+ * says it on its page). The province's rate wins over the country's, as at
+ * checkout.
+ */
+export function taxFor(
+  rule: SubscriptionTaxRule | null | undefined, country: string, province = "",
+): { name: string; percent: string } | null {
+  if (!rule || rule.how !== "rates") return null;
+  const place = (rule.places ?? []).find((p) => p.country === country.trim().toUpperCase());
+  if (!place) return null;
+  const sub = place.provinces.find((p) => p.code === province.trim().toUpperCase());
+  if (sub) return { name: sub.name, percent: sub.percent };
+  return place.percent ? { name: place.name, percent: place.percent } : null;
 }
 
 export interface SubscriptionCheckoutInput {
@@ -77,6 +137,14 @@ export interface SubscriptionCheckoutInput {
    * never reads it.
    */
   clientReferenceId?: string;
+  /**
+   * Where the buyer is (0.13.0), when the store taxes plans at its own rates
+   * (`tax.how === "rates"` in `plans()`): ISO country code, and the state or
+   * province code from `tax.places`. Left out, the store's own country is
+   * used, as for orders.
+   */
+  country?: string;
+  province?: string;
 }
 
 export type SubscriptionCheckoutAnswer =
@@ -92,6 +160,8 @@ export type SubscriptionCheckoutAnswer =
        * sending the shopper on, so the first charge is no surprise.
        */
       notice: string | null;
+      /** The tax this checkout applies (0.13.0); null when none. */
+      tax: SubscriptionCheckoutTax | null;
     }
   | {
       ok: false;
@@ -144,9 +214,12 @@ export function subscriptionsResource(http: Http) {
       if (cancel) body.cancel_url = cancel;
       if (input.externalUserId) body.external_user_id = input.externalUserId;
       if (input.clientReferenceId) body.client_reference_id = input.clientReferenceId;
+      if (input.country) body.country = input.country;
+      if (input.province) body.province = input.province;
       try {
         const done = await http.post<{
           url: string; session_id: string; trial_days?: number; notice?: string;
+          tax?: SubscriptionCheckoutTax;
         }>("/storefront/subscriptions/checkout/", body);
         return {
           ok: true,
@@ -154,6 +227,7 @@ export function subscriptionsResource(http: Http) {
           sessionId: done.session_id,
           trialDays: done.trial_days ?? 0,
           notice: done.notice || null,
+          tax: done.tax ?? null,
         };
       } catch (err) {
         return readCheckoutRefusal(err);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createKurumeraClient } from "../index.js";
+import { countryOptions, createKurumeraClient, guessCountry, taxFor } from "../index.js";
 
 /**
  * KME-551: a code theme lists the store's plans and starts a checkout on the
@@ -43,7 +43,7 @@ describe("subscriptions.checkout", () => {
       successUrl: "https://app.fitmywall.com/welcome", cancelUrl: "https://fitmywall.com/pricing",
       clientReferenceId: "fmw1.abc.def",
     });
-    expect(answer).toEqual({ ok: true, url: "https://checkout.stripe.com/c/pay/cs_1", sessionId: "cs_1", trialDays: 14, notice: null });
+    expect(answer).toEqual({ ok: true, url: "https://checkout.stripe.com/c/pay/cs_1", sessionId: "cs_1", trialDays: 14, notice: null, tax: null });
     expect(calls[0].url).toBe("https://api.test/api/v1/storefront/subscriptions/checkout/");
     expect(calls[0].init.method).toBe("POST");
     expect(sent(calls[0])).toEqual({
@@ -103,5 +103,50 @@ describe("subscriptions.checkout", () => {
     const { fn } = fakeFetch({ status: 502, body: {} });
     const answer = await client(fn).subscriptions.checkout({ plan: "p", period: "month", email: "e@x.io" });
     expect(answer).toMatchObject({ ok: false, status: 502, detail: expect.stringContaining("couldn't start the payment") });
+  });
+});
+
+
+describe("tax on plans (0.13.0)", () => {
+  const rule = {
+    how: "rates" as const,
+    places: [
+      { country: "US", name: "US sales tax", percent: "5", provinces: [{ code: "CA", name: "California sales tax", percent: "8.6" }] },
+      { country: "CA", name: "", percent: null, provinces: [{ code: "ON", name: "Ontario HST", percent: "13" }] },
+    ],
+  };
+
+  it("sends where the buyer is, and answers the tax applied", async () => {
+    const tax = { how: "rates", country: "US", province: "CA", percent: "8.6", name: "California sales tax" };
+    const { fn, calls } = fakeFetch({ body: { url: "u", session_id: "s", tax } });
+    const answer = await client(fn).subscriptions.checkout({
+      plan: "studio", period: "month", email: "b@example.com", country: "US", province: "CA",
+    });
+    expect(sent(calls[0])).toMatchObject({ country: "US", province: "CA" });
+    expect(answer.ok && answer.tax).toEqual(tax);
+  });
+
+  it("leaves the place out when the theme does not ask it", async () => {
+    const { fn, calls } = fakeFetch({ body: { url: "u", session_id: "s" } });
+    await client(fn).subscriptions.checkout({ plan: "studio", period: "month", email: "b@example.com" });
+    expect(sent(calls[0])).not.toHaveProperty("country");
+    expect(sent(calls[0])).not.toHaveProperty("province");
+  });
+
+  it("says the tax before Stripe's page: the province's rate, else the country's", () => {
+    expect(taxFor(rule, "us", "ca")).toEqual({ name: "California sales tax", percent: "8.6" });
+    expect(taxFor(rule, "US", "NY")).toEqual({ name: "US sales tax", percent: "5" });
+    expect(taxFor(rule, "CA", "QC")).toBeNull();          // only Ontario is taxed in Canada
+    expect(taxFor(rule, "GB")).toBeNull();
+    expect(taxFor({ how: "stripe" }, "US", "CA")).toBeNull();
+    expect(taxFor(undefined, "US")).toBeNull();
+  });
+
+  it("lists every country by name and guesses the buyer's from the browser", () => {
+    const list = countryOptions("en");
+    expect(list).toHaveLength(249);
+    expect(list.find((c) => c.code === "PK")?.name).toBe("Pakistan");
+    expect(guessCountry(["en-US", "en"])).toBe("US");
+    expect(guessCountry(["fr"])).toBe("");
   });
 });

@@ -185,7 +185,7 @@ img { max-width: 100%; display: block; }
 .plan__features { margin: 6px 0 8px; padding-left: 18px; display: grid; gap: 6px; align-content: start; font-size: 14px; flex: 1; }
 .plan__form { display: grid; gap: 10px; }
 .plan__label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
-.plan__label input { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 15px; }
+.plan__label input, .plan__label select { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 15px; background: var(--bg, #fff); }
 .plan__message { margin: 0; font-size: 13.5px; }
 .plan__message--error { color: #b42318; }
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { createKurumeraClient } from "@kurumera/storefront";
-import type { SubscriptionPeriod, SubscriptionPlan, SubscriptionPrice } from "@kurumera/storefront";
+import { useMemo, useState, type FormEvent } from "react";
+import { countryOptions, createKurumeraClient, guessCountry, taxFor } from "@kurumera/storefront";
+import type {
+  SubscriptionPeriod, SubscriptionPlan, SubscriptionPrice, SubscriptionTaxRule,
+} from "@kurumera/storefront";
 import { tenantSlug } from "@/lib/cart-client";
 
 /**
@@ -21,9 +23,14 @@ import { tenantSlug } from "@/lib/cart-client";
  * checked by the page): passed to checkout, and kept on the way back from a
  * cancelled payment. `preview` is the marketplace preview, where there is no
  * store to charge: choosing a plan says so instead of starting a checkout.
+ *
+ * `tax` is how the store taxes plans (0.13.0): with its own rates the form
+ * asks the buyer's country (and state or province) and says the tax before
+ * Stripe's page; with Stripe Tax it says the tax comes on the next page.
  */
-export function PlanPicker({ plans, accepting, reference = "", preview = false }: {
+export function PlanPicker({ plans, accepting, reference = "", preview = false, tax }: {
   plans: SubscriptionPlan[]; accepting: boolean; reference?: string; preview?: boolean;
+  tax?: SubscriptionTaxRule;
 }) {
   const hasMonth = plans.some((p) => p.prices.month);
   const hasYear = plans.some((p) => p.prices.year);
@@ -70,7 +77,8 @@ export function PlanPicker({ plans, accepting, reference = "", preview = false }
                     This is a preview of the theme, so checkout is switched off. In a live store this continues to payment.
                   </p>
                 ) : (
-                  <SubscribeForm plan={plan.handle} period={period} reference={reference} />
+                  <SubscribeForm plan={plan.handle} period={period} reference={reference}
+                    tax={plan.taxable === false ? undefined : tax} />
                 )
               ) : (
                 <button type="button" className="btn btn--primary btn--block"
@@ -86,7 +94,15 @@ export function PlanPicker({ plans, accepting, reference = "", preview = false }
   );
 }
 
-function SubscribeForm({ plan, period, reference }: { plan: string; period: SubscriptionPeriod; reference: string }) {
+function SubscribeForm({ plan, period, reference, tax }: {
+  plan: string; period: SubscriptionPeriod; reference: string; tax?: SubscriptionTaxRule;
+}) {
+  const asksPlace = tax?.how === "rates";
+  const countries = useMemo(() => (asksPlace ? countryOptions() : []), [asksPlace]);
+  const [country, setCountry] = useState(() => (asksPlace ? guessCountry() : ""));
+  const [province, setProvince] = useState("");
+  const provinces = (tax?.places ?? []).find((p) => p.country === country)?.provinces ?? [];
+  const due = asksPlace ? taxFor(tax, country, province) : null;
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,6 +120,7 @@ function SubscribeForm({ plan, period, reference }: { plan: string; period: Subs
     try {
       answer = await createKurumeraClient({ tenant: tenantSlug() }).subscriptions.checkout({
         plan, period, email,
+        ...(asksPlace && country ? { country, province } : {}),
         ...(reference ? { clientReferenceId: reference } : {}),
         ...(origin ? { successUrl: `${origin}/plans?subscribed=1`, cancelUrl: `${origin}/plans${back}` } : {}),
       });
@@ -136,6 +153,34 @@ function SubscribeForm({ plan, period, reference }: { plan: string; period: Subs
         <input type="email" required autoComplete="email" value={email}
           onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
       </label>
+      {asksPlace ? (
+        <>
+          <label className="plan__label">
+            <span>Country</span>
+            <select required value={country} autoComplete="country"
+              onChange={(e) => { setCountry(e.target.value); setProvince(""); }}>
+              <option value="" disabled>Choose your country</option>
+              {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+          </label>
+          {provinces.length ? (
+            <label className="plan__label">
+              <span>State or province</span>
+              <select value={province} onChange={(e) => setProvince(e.target.value)}>
+                <option value="">Somewhere else</option>
+                {provinces.map((p) => <option key={p.code} value={p.code}>{p.code} ({p.name})</option>)}
+              </select>
+            </label>
+          ) : null}
+          {country ? (
+            <p className="plan__message muted" role="status">
+              {due ? `${due.percent}% ${due.name} is added to the price.` : "No tax is added for where you are."}
+            </p>
+          ) : null}
+        </>
+      ) : tax?.how === "stripe" ? (
+        <p className="plan__message muted">Tax, if any, is added on the next page from your billing address.</p>
+      ) : null}
       {error ? <p className="plan__message plan__message--error" role="alert">{error}</p> : null}
       <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
         {busy ? "Starting checkout…" : "Continue to payment"}

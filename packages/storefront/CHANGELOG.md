@@ -1,5 +1,31 @@
 # @kurumera/storefront — changelog
 
+## 0.13.0 — unreleased
+
+### Tax on subscription plans
+
+A store can now tax the plans it sells: at its own tax rates (as orders are),
+or with Stripe Tax. `subscriptions.plans()` says which in `tax`
+(`SubscriptionTaxRule`, `how`: `"none"`, `"rates"` or `"stripe"`), and each
+plan carries `taxable` ("Charge tax"). Both are optional: an older platform
+taxes nothing.
+
+- **`"rates"`**: ask where the buyer is before checkout. `tax.places` lists the
+  countries the store taxes, with their states or provinces and each percent.
+  Pass `country` (ISO code) and `province` to `checkout()`; left out, the
+  store's own country is used. `taxFor(rule, country, province)` gives the
+  `{name, percent}` to show before Stripe's page ("+ 8.6% California sales
+  tax"), or `null` where no tax applies.
+- **`"stripe"`**: nothing to ask. Stripe takes the billing address on its own
+  page and adds the tax there; say so ("Tax is added on the next page").
+
+`checkout()` answers the tax it applied in `tax` (`SubscriptionCheckoutTax`),
+or `null`.
+
+`countryOptions(locale)` lists every country (ISO 3166-1, named by the
+browser's `Intl.DisplayNames`, sorted) for the country field, and
+`guessCountry()` gives a starting choice from the browser's languages.
+
 ## 0.12.0 — 2026-11-19
 
 ### The store's WhatsApp chat button (KME-528)

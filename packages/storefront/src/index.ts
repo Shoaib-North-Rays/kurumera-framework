@@ -62,11 +62,15 @@ export type {
  * The store's own subscription plans: list them, start a checkout on the
  * store's own Stripe. A refusal resolves with the shopper's words.
  */
-export { readCheckoutRefusal } from "./resources/subscriptions.js";
+export { readCheckoutRefusal, taxFor } from "./resources/subscriptions.js";
 export type {
-  SubscriptionCheckoutAnswer, SubscriptionCheckoutInput, SubscriptionPeriod,
-  SubscriptionPlan, SubscriptionPlanList, SubscriptionPrice,
+  SubscriptionCheckoutAnswer, SubscriptionCheckoutInput, SubscriptionCheckoutTax, SubscriptionPeriod,
+  SubscriptionPlan, SubscriptionPlanList, SubscriptionPrice, SubscriptionTaxPlace,
+  SubscriptionTaxProvince, SubscriptionTaxRule,
 } from "./resources/subscriptions.js";
+/** Countries for a buyer's "where are you" question (tax on plans, 0.13.0). */
+export { COUNTRY_CODES, countryOptions, guessCountry } from "./countries.js";
+export type { CountryOption } from "./countries.js";
 
 export interface KurumeraClient {
   products: ReturnType<typeof productsResource>;
