@@ -52,6 +52,13 @@ const AUTHZ_URL = CONTROL_URL.replace(/\/control$/, "/authz");
 // the only way to learn who is calling. `/auth/me/` needs nothing but the token.
 const IDENTITY_URL = CONTROL_URL.replace(/\/themes\/control$/, "/auth/me");
 const MEMBERSHIPS_URL = IDENTITY_URL + "/memberships/";
+// A CLI session token (`kcli_…`) is refused at /auth/me/ by design (the backend
+// only accepts it on /api/v1/themes/ and /api/v1/cli/). Its own "who am I" is
+// /cli/session/me/: the person's email and the stores the session may act on.
+// Since 24 Dec 2026 the template marketplace and `kurumera login` in a browser
+// both receive such a token instead of the person's dashboard session.
+const CLI_ME_URL = CONTROL_URL.replace(/\/themes\/control$/, "/cli/session/me") + "/";
+const isCliToken = (bearer) => /^Bearer kcli_/.test(bearer || "");
 // This host's identity in the multi-host registry. Each host heartbeats the
 // control plane and stamps the stores it runs, so the platform knows which hosts
 // are alive and (later) can fail a dead host's stores over to a live one.
@@ -942,7 +949,8 @@ async function verifyIdentity(authHeader) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
-      const res = await fetch(IDENTITY_URL + "/", { headers: { Authorization: bearer }, signal: ctrl.signal });
+      const url = isCliToken(bearer) ? CLI_ME_URL : IDENTITY_URL + "/";
+      const res = await fetch(url, { headers: { Authorization: bearer }, signal: ctrl.signal });
       clearTimeout(timer);
       const d = await res.json().catch(() => ({}));
       if (res.status === 200 && d && d.email) return { ok: true, actor: String(d.email) };
@@ -977,10 +985,16 @@ async function storesFor(authHeader) {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
-    const res = await fetch(MEMBERSHIPS_URL, { headers: { Authorization: bearer }, signal: ctrl.signal });
+    // A CLI session may act only on the stores it was granted, so its own list
+    // is the answer, not every store the person staffs.
+    const cli = isCliToken(bearer);
+    const res = await fetch(cli ? CLI_ME_URL : MEMBERSHIPS_URL, { headers: { Authorization: bearer }, signal: ctrl.signal });
     clearTimeout(timer);
     if (res.status === 401 || res.status === 403) return { ok: false, status: 401, error: "invalid or expired session — sign in again" };
-    const d = await res.json().catch(() => null);
+    const raw = await res.json().catch(() => null);
+    const d = cli
+      ? (raw && Array.isArray(raw.authorized_stores) ? raw.authorized_stores.map((s) => ({ slug: s })) : [])
+      : raw;
     const rows = Array.isArray(d) ? d : (d && Array.isArray(d.results) ? d.results : []);
     const stores = rows.map((r) => slug(r && r.slug ? r.slug : "")).filter(Boolean);
     // An empty list is a legitimate answer (a buyer who staffs nothing), not an

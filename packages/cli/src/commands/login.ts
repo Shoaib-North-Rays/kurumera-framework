@@ -326,11 +326,17 @@ async function loginDeviceWait(args: string[]): Promise<number> {
   }
 }
 
-/** The original browser authorize flow (loopback) — UNCHANGED. */
+/**
+ * Browser authorize flow (loopback). Since 24 Dec 2026 the sign-in page sends
+ * a scoped CLI session (`kcli_` + refresh, the same kind the device flow
+ * issues) instead of the person's dashboard session. It is saved as `auth`
+ * so it renews itself; an older sign-in page's dashboard token still goes in
+ * the legacy `authToken` field.
+ */
 async function loginBrowser(args: string[]): Promise<number> {
   const state = randomBytes(16).toString("hex");
 
-  const result = await new Promise<{ token?: string; refresh?: string; store?: string; error?: string }>((resolve) => {
+  const result = await new Promise<{ token?: string; refresh?: string; store?: string; expiresIn?: number; scope?: string; error?: string }>((resolve) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url || "/", "http://127.0.0.1");
       if (u.pathname !== "/callback") {
@@ -339,7 +345,7 @@ async function loginBrowser(args: string[]): Promise<number> {
         return;
       }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      const done = (html: string, out: { token?: string; refresh?: string; store?: string; error?: string }) => {
+      const done = (html: string, out: { token?: string; refresh?: string; store?: string; expiresIn?: number; scope?: string; error?: string }) => {
         res.end(`<!doctype html><meta charset=utf-8><title>Kurumera CLI</title><body style="font-family:system-ui;text-align:center;padding:64px">${html}</body>`);
         server.close();
         resolve(out);
@@ -351,7 +357,13 @@ async function loginBrowser(args: string[]): Promise<number> {
       if (!token) return done("<h1>Login failed</h1><p>No session was returned.</p>", { error: "no token" });
       done(
         "<h1>✓ You're signed in</h1><p>Kurumera CLI is authorized. You can close this tab and return to your terminal.</p>",
-        { token, refresh: u.searchParams.get("refresh") || undefined, store: u.searchParams.get("tenant") || undefined },
+        {
+          token,
+          refresh: u.searchParams.get("refresh") || undefined,
+          store: u.searchParams.get("tenant") || undefined,
+          expiresIn: Number(u.searchParams.get("expires_in") || 0) || undefined,
+          scope: u.searchParams.get("scope") || undefined,
+        },
       );
     });
 
@@ -375,8 +387,21 @@ async function loginBrowser(args: string[]): Promise<number> {
   }
 
   const cfg = readConfig();
-  cfg.authToken = result.token;
-  if (result.refresh) cfg.refresh = result.refresh;
+  if (result.token.startsWith("kcli_")) {
+    cfg.auth = {
+      type: "browser",
+      accessToken: result.token,
+      refreshToken: result.refresh,
+      expiresAt: Date.now() + (result.expiresIn || 3600) * 1000,
+      scopes: String(result.scope || "").split(" ").filter(Boolean),
+    };
+    // A scoped session replaces any dashboard token an older login left here.
+    delete cfg.authToken;
+    delete cfg.refresh;
+  } else {
+    cfg.authToken = result.token;
+    if (result.refresh) cfg.refresh = result.refresh;
+  }
   if (result.store) cfg.defaultStore = result.store;
   const apiUrl = flag(args, "--api-url");
   if (apiUrl) cfg.apiUrl = apiUrl;

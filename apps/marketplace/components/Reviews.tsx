@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Stars, RatingBars } from "@/components/Stars";
-import { getSession } from "@/lib/session";
+import { freshSession, getSession } from "@/lib/session";
 import { EMPTY_RATING, type Rating } from "@/lib/registry";
 
 /**
@@ -60,17 +60,18 @@ export function Reviews({ slug, initial }: { slug: string; initial?: Rating }) {
     }
   }, [slug]);
 
-  useEffect(() => { setSession(getSession()); load(); }, [load]);
+  useEffect(() => { freshSession().then(setSession); load(); }, [load]);
 
   const submit = useCallback(async () => {
     if (!(stars >= 1 && stars <= 5)) { setMsg({ kind: "err", text: "Pick a rating from 1 to 5." }); return; }
     setBusy(true); setMsg(null);
+    const token = (await freshSession())?.token || session?.token || "";
     try {
       const r = await fetch("/api/market/review", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           theme: slug, rating: stars, title, body,

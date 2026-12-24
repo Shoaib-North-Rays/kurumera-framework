@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { previewUrl } from "@/lib/registry";
-import { getSession, startSignIn } from "@/lib/session";
+import { freshSession, startSignIn } from "@/lib/session";
 import { Cart, Bolt, Shield } from "@/components/Icons";
 
 function Cmd({ label, cmd }: { label: string; cmd: string }) {
@@ -78,14 +78,16 @@ export function GetTemplate({ slug, free, priceLabel }: { slug: string; free: bo
    */
   useEffect(() => {
     if (free) return;
-    const session = getSession();
-    setSignedIn(!!session?.token);
-    if (!session?.token) return;
     let live = true;
-    fetch(`/api/market/purchases?store=${encodeURIComponent(session.tenant || "")}`, {
-      headers: { Authorization: `Bearer ${session.token}` },
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    freshSession()
+      .then((session) => {
+        if (live) setSignedIn(!!session?.token);
+        if (!session?.token) return null;
+        return fetch(`/api/market/purchases?store=${encodeURIComponent(session.tenant || "")}`, {
+          headers: { Authorization: `Bearer ${session.token}` },
+        });
+      })
+      .then((r) => (r && r.ok ? r.json() : null))
       .then((d) => {
         if (!live || !d) return;
         const mine = Array.isArray(d.purchases) ? d.purchases : [];

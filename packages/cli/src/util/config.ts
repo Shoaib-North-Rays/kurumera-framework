@@ -10,7 +10,9 @@ const FILE = join(DIR, "config.json");
  *  SEPARATE from the legacy flat `authToken`/`refresh` fields below so a
  *  session saved by an older CLI (loopback-only) keeps working untouched. */
 export interface CliAuthSession {
-  type: "device" | "manual";
+  /** "browser": `kurumera login` in a browser (since 24 Dec 2026 a scoped
+   *  session like the device flow, no longer the dashboard session). */
+  type: "device" | "manual" | "browser";
   /** `kcli_…` */
   accessToken: string;
   /** `kclr_…` — absent for a manual (CI) token, which has no refresh cycle. */

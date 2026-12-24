@@ -14,11 +14,12 @@ export default function AuthCallback() {
     const refresh = h.get("refresh") || "";
     const tenant = h.get("tenant") || "";
     const state = h.get("state") || "";
+    const expiresIn = Number(h.get("expires_in") || 0);
 
     if (!token) { setError("Sign-in didn't return a session. Please try again."); return; }
     if (!consumeState(state)) { setError("Security check failed (state mismatch). Please sign in again."); return; }
 
-    saveSession(token, refresh, tenant);
+    saveSession(token, refresh, tenant, expiresIn);
     const next = consumeNext();
     // Strip the token fragment from the URL before navigating on.
     try { history.replaceState(null, "", window.location.pathname); } catch { /* */ }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { getSession, signOut, startSignIn, type Session } from "@/lib/session";
+import { freshSession, signOut, startSignIn, type Session } from "@/lib/session";
 import { LivePreview } from "@/components/LivePreview";
 import { CATEGORIES, BUILDER_ORIGIN } from "@/lib/registry";
 import { Check, Bolt, Arrow } from "@/components/Icons";
@@ -23,7 +23,7 @@ export function CreatorDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => { setSession(getSession()); setReady(true); }, []);
+  useEffect(() => { freshSession().then((s) => { setSession(s); setReady(true); }); }, []);
 
   /* NO STORE. A creator is a person, and their listings are spread across every
      store they have ever published from — nine live listings currently come from
@@ -163,7 +163,7 @@ function ThemeRow({ theme, token, store, onRemove }: { theme: CTheme; token: str
     try {
       const r = await fetch(`/api/market/update`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${(await freshSession())?.token || token}` },
         body: JSON.stringify({
           store, theme: theme.slug,
           price: Number(price) || 0, currency, category,
@@ -183,7 +183,7 @@ function ThemeRow({ theme, token, store, onRemove }: { theme: CTheme; token: str
     try {
       const r = await fetch(`/api/market/unpublish`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${(await freshSession())?.token || token}` },
         body: JSON.stringify({ store, theme: theme.slug }),
       });
       const d = await r.json();

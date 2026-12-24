@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { getSession, startSignIn, type Session } from "@/lib/session";
+import { freshSession, startSignIn, type Session } from "@/lib/session";
 import { Bolt, Download } from "@/components/Icons";
 import { BUILDER_ORIGIN } from "@/lib/registry";
 
@@ -53,7 +53,7 @@ export function Purchases() {
       .catch(() => { /* cards still render, just without the artwork */ });
   }, []);
 
-  useEffect(() => { setSession(getSession()); setReady(true); }, []);
+  useEffect(() => { freshSession().then((s) => { setSession(s); setReady(true); }); }, []);
 
   const load = useCallback(async (token: string, store: string) => {
     setLoading(true); setError("");

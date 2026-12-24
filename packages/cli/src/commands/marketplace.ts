@@ -2,6 +2,7 @@ import { existsSync, readFileSync, mkdirSync, readdirSync, rmSync } from "node:f
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { readConfig, writeConfig } from "../util/config.js";
+import { resolveAuthToken } from "../util/resolveAuthToken.js";
 import { requestScopeAmend, tryCompletePendingAmend } from "../util/scopeAmend.js";
 
 // Minimal ANSI colour helpers (no dependency); no-op when output isn't a TTY.
@@ -71,7 +72,8 @@ async function publish(args: string[]): Promise<number> {
     return 1;
   }
   const cfg = readConfig();
-  if (!cfg.authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
+  const authToken = await resolveAuthToken();
+  if (!authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
   const store = flag(args, "--store") || cfg.defaultStore;
   if (!store) { console.error("Which store's build to publish? Pass --store <slug>."); return 1; }
 
@@ -82,7 +84,7 @@ async function publish(args: string[]): Promise<number> {
     description: manifest.description || "",
     author: manifest.author || cfg.defaultStore || "",
   };
-  const d = await post("/market/publish", cfg.authToken, body);
+  const d = await post("/market/publish", authToken, body);
   if (!d.ok) { console.error(`Publish failed: ${d.error}`); return 1; }
   console.log(`✓ Published ${d.theme}@${d.version} to the marketplace.`);
   console.log(`  Install it:  kurumera marketplace install ${d.theme}@${d.version} --store <slug>`);
@@ -128,7 +130,8 @@ async function info(args: string[]): Promise<number> {
 
 async function install(args: string[]): Promise<number> {
   const cfg = readConfig();
-  if (!cfg.authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
+  const authToken = await resolveAuthToken();
+  if (!authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
   const ref = args.find((a) => !a.startsWith("--"));
   if (!ref) { console.error("Which theme? kurumera marketplace install <theme>[@version] --store <slug>"); return 1; }
   const [theme, version] = ref.split("@");
@@ -136,7 +139,7 @@ async function install(args: string[]): Promise<number> {
   if (!store) { console.error("Which store? Pass --store <slug>."); return 1; }
   const license = flag(args, "--license") || savedLicense(theme);   // paid themes; reuse a saved key
 
-  const d = await post("/market/install", cfg.authToken, { store, theme, version, license });
+  const d = await post("/market/install", authToken, { store, theme, version, license });
   if (!d.ok) {
     console.error(`Install failed: ${d.error}`);
     if (/paid theme/i.test(d.error || "")) console.error(`  Buy it:  kurumera marketplace buy ${theme}`);
@@ -242,11 +245,12 @@ async function owns(args: string[]): Promise<number> {
 /** List the listings you've published from a store you own. */
 async function mine(args: string[]): Promise<number> {
   const cfg = readConfig();
-  if (!cfg.authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
+  const authToken = await resolveAuthToken();
+  if (!authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
   const store = flag(args, "--store") || cfg.defaultStore;
   if (!store) { console.error("Which store? Pass --store <slug>."); return 1; }
   let res: Response;
-  try { res = await fetch(`${PUSH_URL}/market/mine?store=${encodeURIComponent(store)}`, { headers: { Authorization: `Bearer ${cfg.authToken}` } }); }
+  try { res = await fetch(`${PUSH_URL}/market/mine?store=${encodeURIComponent(store)}`, { headers: { Authorization: `Bearer ${authToken}` } }); }
   catch (e) { console.error(`Request failed: ${(e as Error).message}`); return 1; }
   const d = (await res.json().catch(() => ({}))) as { themes?: { slug: string; name: string; price: number; currency: string; installs: number }[]; error?: string };
   if (!res.ok) { console.error(`Failed: ${d.error || `HTTP ${res.status}`}`); return 1; }
@@ -263,7 +267,8 @@ async function mine(args: string[]): Promise<number> {
 /** Edit a listing you own (price / currency / description / tags / category). */
 async function update(args: string[]): Promise<number> {
   const cfg = readConfig();
-  if (!cfg.authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
+  const authToken = await resolveAuthToken();
+  if (!authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
   const theme = args.find((a) => !a.startsWith("--"));
   if (!theme) { console.error("Which theme? kurumera marketplace update <theme> [--price N] [--currency USD] [--description …] [--tags a,b] [--category …]"); return 1; }
   const body: Record<string, unknown> = { theme, store: flag(args, "--store") || cfg.defaultStore };
@@ -272,7 +277,7 @@ async function update(args: string[]): Promise<number> {
   const description = flag(args, "--description"); if (description !== undefined) body.description = description;
   const tags = flag(args, "--tags"); if (tags !== undefined) body.tags = tags.split(",").map((x) => x.trim()).filter(Boolean);
   const category = flag(args, "--category"); if (category !== undefined) body.category = category;
-  const d = await post("/market/update", cfg.authToken, body);
+  const d = await post("/market/update", authToken, body);
   if (!d.ok) { console.error(`Update failed: ${d.error}`); return 1; }
   console.log(`✓ Updated "${theme}" — live on the marketplace.`);
   return 0;
@@ -281,10 +286,11 @@ async function update(args: string[]): Promise<number> {
 /** Delist a listing you own (existing installs keep working). */
 async function unpublish(args: string[]): Promise<number> {
   const cfg = readConfig();
-  if (!cfg.authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
+  const authToken = await resolveAuthToken();
+  if (!authToken) { console.error("Not signed in. Run `kurumera login` first."); return 1; }
   const theme = args.find((a) => !a.startsWith("--"));
   if (!theme) { console.error("Which theme? kurumera marketplace unpublish <theme>"); return 1; }
-  const d = await post("/market/unpublish", cfg.authToken, { theme, store: flag(args, "--store") || cfg.defaultStore });
+  const d = await post("/market/unpublish", authToken, { theme, store: flag(args, "--store") || cfg.defaultStore });
   if (!d.ok) { console.error(`Delist failed: ${d.error}`); return 1; }
   console.log(`✓ Delisted "${theme}" from the marketplace.`);
   return 0;
