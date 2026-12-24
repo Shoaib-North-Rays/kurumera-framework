@@ -32,7 +32,9 @@ const VERSION = (() => {
 })();
 
 function help(): void {
-  console.log("kurumera — Next.js theme framework CLI\n");
+  console.log("kurumera — the Kurumera theme CLI (npm @kurumera/cli)");
+  console.log("Run it without installing: npx @kurumera/cli@latest <command>");
+  console.log("(The PyPI package `kurumera` is a different product: the Python SDK for store tools.)\n");
   console.log("Usage: kurumera <command> [options]\n");
   console.log("Available now:");
   console.log("  login                                Sign in (auto-detects local vs. remote)");
@@ -133,7 +135,9 @@ async function dispatch(): Promise<number> {
   if (a === "theme" && b === "dev") return themeDev(rest);
 
   console.error(`Unknown command: kurumera ${argv.join(" ")}`);
-  console.error("Run `kurumera --help`.");
+  console.error("Commands: login, logout, status, stores list|add, theme init|dev|check|push|preview|");
+  console.error("          publish|versions|rollback|activate|pull|logs|checkpoint|upgrade, marketplace.");
+  console.error("Run `kurumera --help` for the options.");
   return 1;
 }
 

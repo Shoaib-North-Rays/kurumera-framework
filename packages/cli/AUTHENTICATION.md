@@ -1,5 +1,11 @@
 # Kurumera CLI — Authentication
 
+> **Which package?** The CLI is the npm package `@kurumera/cli`. Run any command
+> below as `npx @kurumera/cli@latest <command>` (no install step), or install it
+> once with `npm i -g @kurumera/cli` and type `kurumera <command>`. The PyPI
+> package `kurumera` is a different product (the Python SDK for store tools) and
+> has no theme commands: do not `pip install` it for theme work.
+
 The `kurumera` CLI has two ways to sign in. Both end up saving a session to
 `~/.kurumera/config.json`; every other command (`theme push`, `theme
 publish`, `theme preview`, `theme logs`, `theme rollback`) reads whichever

@@ -2423,14 +2423,21 @@ const server = http.createServer((req, res) => {
           .filter((f) => f.endsWith(".tgz") && !hot.has(f.slice(0, -4)))
           .map((f) => f.slice(0, -4));
       } catch { /* no _sources dir yet for this store — fine, no archived entries */ }
+      // The preview container serves the latest pushed version that built
+      // (header comment). Until 24 Dec 2026 this list marked only the live one,
+      // so "which version is in preview?" had no answer (agent audit A3).
+      const preview = (rec.build && rec.build.status === "ready" && rec.build.id && hot.has(rec.build.id))
+        ? rec.build.id
+        : (rec.versions[rec.versions.length - 1] || null);
       const versions = [...rec.versions, ...archivedIds].reverse().map((v) => ({
         id: v,
         type: "code",
         live: v === rec.live,
+        preview: v === preview,
         archived: !hot.has(v),
         ...(rec.meta || {})[v],   // { theme, name, version } — semver + display name, when known
       }));
-      return json(200, { store: slug(s), live: rec.live, versions });
+      return json(200, { store: slug(s), live: rec.live, preview, versions });
     });
     return;
   }

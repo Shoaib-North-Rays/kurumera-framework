@@ -1,5 +1,11 @@
 # Building a Kurumera store with the CLI (full-control / code path)
 
+> **Which package?** The CLI is the npm package `@kurumera/cli`. Run any command
+> below as `npx @kurumera/cli@latest <command>` (no install step), or install it
+> once with `npm i -g @kurumera/cli` and type `kurumera <command>`. The PyPI
+> package `kurumera` is a different product (the Python SDK for store tools) and
+> has no theme commands: do not `pip install` it for theme work.
+
 This is the guide for the **second** way to build a Kurumera store: a real
 Next.js codebase, scaffolded and deployed with the `kurumera` CLI — full
 control over markup, components, and logic, as opposed to the visual

@@ -7,6 +7,8 @@ interface VersionEntry {
   id: string;
   type: "code";
   live: boolean;
+  /** Since 24 Dec 2026: the build `theme preview` shows. Older servers omit it. */
+  preview?: boolean;
   archived?: boolean;
   theme?: string;
   name?: string;
@@ -36,7 +38,7 @@ export async function themeVersions(args: string[]): Promise<number> {
     return 1;
   }
 
-  let data: { versions?: VersionEntry[] };
+  let data: { versions?: VersionEntry[]; live?: string | null; preview?: string | null };
   try {
     const res = await fetch(`${PUSH_URL}/versions?store=${encodeURIComponent(store)}`, {
       headers: { Authorization: `Bearer ${authToken}` },
@@ -60,10 +62,19 @@ export async function themeVersions(args: string[]): Promise<number> {
 
   const idW = Math.max(2, ...versions.map((v) => v.id.length));
   const verW = Math.max(7, ...versions.map((v) => (v.version || "").length));
-  console.log(`${"ID".padEnd(idW)}  ${"VERSION".padEnd(verW)}  TYPE  LIVE  STATUS`);
+  const label = (id?: string | null) => {
+    if (!id) return "none";
+    const v = versions.find((x) => x.id === id);
+    return v && v.version ? `${v.version} (${id})` : id;
+  };
+  const liveId = versions.find((v) => v.live)?.id ?? data.live ?? null;
+  const previewId = versions.find((v) => v.preview)?.id ?? data.preview ?? null;
+  console.log(`Live:    ${label(liveId)}`);
+  console.log(`Preview: ${label(previewId)}${previewId && previewId === liveId ? "  (same as live)" : ""}\n`);
+  console.log(`${"ID".padEnd(idW)}  ${"VERSION".padEnd(verW)}  TYPE  LIVE  PREVIEW  STATUS`);
   for (const v of versions) {
     const status = v.archived ? "archived (rebuilds on activate)" : "ready";
-    console.log(`${v.id.padEnd(idW)}  ${(v.version || "").padEnd(verW)}  ${v.type.padEnd(4)}  ${(v.live ? "✓" : " ").padEnd(4)}  ${status}`);
+    console.log(`${v.id.padEnd(idW)}  ${(v.version || "").padEnd(verW)}  ${v.type.padEnd(4)}  ${(v.live ? "✓" : " ").padEnd(4)}  ${(v.preview ? "✓" : " ").padEnd(7)}  ${status}`);
   }
   if (versions.some((v) => v.archived)) {
     console.log("\nArchived versions still work with `theme activate --version <id>` — they just rebuild first (like a fresh `theme push`).");

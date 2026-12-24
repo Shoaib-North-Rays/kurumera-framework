@@ -1,7 +1,7 @@
 {
   "name": "@kurumera/cli",
   "version": "0.32.0",
-  "description": "Kurumera CLI — login, scaffold, dev, check, push, preview, publish.",
+  "description": "Kurumera theme CLI: login, scaffold, dev, check, push, preview, publish, versions. Not the PyPI kurumera package (that is the Python SDK for store tools).",
   "type": "module",
   "bin": {
     "kurumera": "dist/bin.js"
